@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
@@ -13,6 +13,7 @@ import '../../core/backup_codec.dart';
 import '../../shared/theme_context.dart';
 import '../../shared/widgets/form_fields.dart';
 import '../transfers/send_dialog.dart';
+import '../transfers/transaction_dialog.dart';
 import 'wallet_controller.dart';
 import 'wallet_editor.dart';
 
@@ -229,95 +230,14 @@ class WalletActions {
   }
 
   Future<void> viewTransaction(Map<String, dynamic> transaction) async {
-    final service = ChainService(c.chain);
-    Future<Map<String, String>> query() async {
-      final details = await service.transactionDetails(
-        transaction['hash'] as String,
-      );
-      if (transaction['amount'] != null) {
-        details['金额'] = '${transaction['amount']} ${transaction['symbol']}';
-      }
-      if (transaction['from'] != null) {
-        details['发送地址'] = '${transaction['from']}';
-      }
-      if (transaction['to'] != null) details['接收地址'] = '${transaction['to']}';
-      if (transaction['tokenAddress'] != null) {
-        details['代币合约'] = '${transaction['tokenAddress']}';
-      }
-      if (transaction['assetId'] != null) {
-        details['资产标识'] = '${transaction['assetId']}';
-      }
-      return details;
-    }
-
-    var request = query();
+    final service = c.serviceFactory(c.chain);
     try {
       await showShadDialog<void>(
         context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, update) => ShadDialog(
-            title: const Text('交易详情'),
-            constraints: const BoxConstraints(maxWidth: 640),
-            actions: [
-              ShadButton.outline(
-                onPressed: () => update(() => request = query()),
-                child: const Text('重新查询'),
-              ),
-              ShadButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('关闭'),
-              ),
-            ],
-            child: SizedBox(
-              width: 520,
-              child: FutureBuilder<Map<String, String>>(
-                future: request,
-                builder: (ctx, snapshot) {
-                  if (snapshot.connectionState != ConnectionState.done) {
-                    return const Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Center(child: CircularProgressIndicator()),
-                    );
-                  }
-                  if (snapshot.hasError) {
-                    return const Text('交易查询失败，请检查网络后重新查询。');
-                  }
-                  return ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: MediaQuery.sizeOf(ctx).height * 0.6,
-                    ),
-                    child: SingleChildScrollView(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: snapshot.data!.entries
-                            .map(
-                              (entry) => Padding(
-                                padding: const EdgeInsets.only(bottom: 16),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      entry.key,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: ctx.palette.mutedForeground,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    SelectableText(entry.value),
-                                  ],
-                                ),
-                              ),
-                            )
-                            .toList(),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
+        builder: (_) => TransactionDialog(
+          service: service,
+          transaction: transaction,
+          accounts: c.accounts,
         ),
       );
     } finally {

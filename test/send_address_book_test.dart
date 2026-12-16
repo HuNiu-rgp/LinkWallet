@@ -1,7 +1,7 @@
 import 'package:chainvault/core/address_book.dart';
 import 'package:chainvault/core/wallet.dart';
 import 'package:chainvault/features/transfers/send_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';

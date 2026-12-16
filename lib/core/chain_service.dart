@@ -1,8 +1,10 @@
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 import 'package:web3dart/web3dart.dart';
 import 'package:wallet/wallet.dart';
 import 'package:on_chain/on_chain.dart' as oc;
+
 import 'models.dart';
 import 'address_codec.dart';
 import 'amount.dart';
@@ -158,16 +160,14 @@ class ChainService {
     nextHistoryCursor = null;
     final batchSize = paginateHistory ? 7 : 25;
     if (chain.family == Family.solana) {
-      final items =
-          await rpc('getSignaturesForAddress', [
-                address,
-                {
-                  'limit': batchSize,
-                  if (historyCursor?['before'] != null)
-                    'before': historyCursor!['before'],
-                },
-              ])
-              as List;
+      final items = await rpc('getSignaturesForAddress', [
+        address,
+        {
+          'limit': batchSize,
+          if (historyCursor?['before'] != null)
+            'before': historyCursor!['before'],
+        },
+      ]) as List;
       if (paginateHistory && items.length == batchSize) {
         nextHistoryCursor = {'before': items.last['signature']};
       }
@@ -268,12 +268,10 @@ class ChainService {
                   () => tron('getassetissuebyid', {'value': id}),
                 );
                 if (asset['id'] != null) {
-                  final from = oc.TronAddress(
-                    value['owner_address'] as String,
-                  ).address;
-                  final to = oc.TronAddress(
-                    value['to_address'] as String,
-                  ).address;
+                  final from = oc.TronAddress(value['owner_address'] as String)
+                      .address;
+                  final to = oc.TronAddress(value['to_address'] as String)
+                      .address;
                   row.addAll({
                     'incoming': to == address,
                     'counterparty': to == address ? from : to,
@@ -345,13 +343,12 @@ class ChainService {
     if (chain.id == 56) throw StateError('BNB 历史记录需要区块浏览器 API Key；请使用「浏览器查看」');
     final r = await httpClient
         .get(
-          Uri.parse(
-            '${chain.explorer}/api/v2/addresses/$address/transactions',
-          ).replace(
-            queryParameters: historyCursor?.map(
-              (key, value) => MapEntry(key, value.toString()),
-            ),
-          ),
+          Uri.parse('${chain.explorer}/api/v2/addresses/$address/transactions')
+              .replace(
+                queryParameters: historyCursor?.map(
+                  (key, value) => MapEntry(key, value.toString()),
+                ),
+              ),
         )
         .timeout(const Duration(seconds: 20));
     if (r.statusCode != 200) throw StateError('交易记录服务暂不可用 (${r.statusCode})');
@@ -413,6 +410,8 @@ class ChainService {
       ).toLocal().toString(),
       'detail': contract['type'],
       if (isTransfer) ...{
+        'from': from,
+        'to': to,
         'incoming': incoming,
         'counterparty': incoming ? from : to,
         'amount': formatEther(BigInt.parse(value['amount'].toString()), 6),
@@ -467,14 +466,20 @@ class ChainService {
       final tx = await tron('gettransactionbyid', {'value': hash});
       if (tx.isEmpty) throw StateError('未找到交易');
       final info = await tron('gettransactioninfobyid', {'value': hash});
+      final receipt = info['receipt'] as Map?;
+      final result =
+          receipt?['result'] ??
+          (tx['ret'] as List?)?.firstOrNull?['contractRet'];
       final contract = (tx['raw_data']['contract'] as List).first as Map;
       final value = contract['parameter']['value'] as Map;
       return {
         '交易哈希': hash,
         '网络': chain.name,
-        '状态':
-            (tx['ret'] as List?)?.firstOrNull?['contractRet']?.toString() ??
-            '待确认',
+        '状态': info['result'] == 'FAILED' ? '失败' : result?.toString() ?? '待确认',
+        if (receipt?['net_usage'] != null)
+          '带宽': receipt!['net_usage'].toString(),
+        if (receipt?['energy_usage_total'] != null)
+          '能量': receipt!['energy_usage_total'].toString(),
         '交易类型': contract['type'].toString(),
         if (value['owner_address'] != null)
           '发送地址': oc.TronAddress(value['owner_address'] as String).address,
@@ -630,14 +635,13 @@ class ChainService {
       try {
         tx.sign([key]);
         return await rpc('sendTransaction', [
-              base64Encode(tx.serialize(verifySignatures: true)),
-              {
-                'encoding': 'base64',
-                'skipPreflight': false,
-                'preflightCommitment': 'confirmed',
-              },
-            ])
-            as String;
+          base64Encode(tx.serialize(verifySignatures: true)),
+          {
+            'encoding': 'base64',
+            'skipPreflight': false,
+            'preflightCommitment': 'confirmed',
+          },
+        ]) as String;
       } finally {
         key.dispose();
       }

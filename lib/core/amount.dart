@@ -19,3 +19,12 @@ String formatEther(BigInt wei, [int decimals = 18]) {
       .replaceFirst(RegExp(r'0+$'), '');
   return '${wei ~/ base}${fraction.isEmpty ? '' : '.$fraction'}';
 }
+
+String groupAmount(String value) {
+  final parts = value.split('.');
+  final whole = parts.first.replaceAllMapped(
+    RegExp(r'(\d)(?=(\d{3})+$)'),
+    (match) => '${match[1]},',
+  );
+  return '$whole${parts.length > 1 ? '.${parts[1]}' : ''}';
+}

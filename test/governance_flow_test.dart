@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:chainvault/core/wallet.dart';
 import 'package:chainvault/core/tron_governance.dart';
 import 'package:chainvault/features/governance/tron_governance_page.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:on_chain/on_chain.dart' as oc;
 import 'package:shadcn_ui/shadcn_ui.dart';

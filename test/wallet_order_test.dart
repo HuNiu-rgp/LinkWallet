@@ -2,7 +2,7 @@ import 'package:chainvault/app/wallet_sidebar.dart';
 import 'package:chainvault/core/wallet.dart';
 import 'package:chainvault/features/wallets/wallet_actions.dart';
 import 'package:chainvault/features/wallets/wallet_controller.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -33,7 +33,7 @@ void main() {
         ..accounts = [a, eth, b, d]
         ..selected = b;
       addTearDown(c.dispose);
-      expect(await c.reorderWallets(0, 3), isTrue);
+      expect(await c.reorderWallets(0, 2), isTrue);
       expect(c.accounts, [b, eth, d, a]);
       expect(await store.load(), [b, eth, d, a]);
       expect(c.selected, same(b));
@@ -48,7 +48,7 @@ void main() {
       ..accounts = [a, b]
       ..selected = b;
     addTearDown(c.dispose);
-    expect(await c.reorderWallets(0, 2), isFalse);
+    expect(await c.reorderWallets(0, 1), isFalse);
     expect(c.accounts, [a, b]);
     expect(c.selected, same(b));
     expect(c.reorderingWallets, isFalse);

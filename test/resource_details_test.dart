@@ -1,7 +1,7 @@
 import 'package:chainvault/core/wallet.dart';
 import 'package:chainvault/core/tron_governance.dart';
 import 'package:chainvault/features/governance/resource_details.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 

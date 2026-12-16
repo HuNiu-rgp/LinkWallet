@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../core/wallet.dart';
 import '../../core/tron_connection.dart';
 import '../../app/theme_controller.dart';

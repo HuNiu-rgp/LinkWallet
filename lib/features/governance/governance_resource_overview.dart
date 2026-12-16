@@ -1,5 +1,5 @@
 import '../../shared/formatters.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import '../../core/wallet.dart';
 import '../../core/tron_governance.dart';

@@ -2,7 +2,7 @@ import 'history_card.dart';
 import 'wallet_list.dart';
 import 'asset_card.dart';
 import 'balance_card.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import '../../shared/theme_context.dart';
 import '../../shared/widgets/wallet_card.dart';

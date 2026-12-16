@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import '../shared/theme_context.dart';
 import '../core/models.dart';
@@ -60,7 +60,7 @@ class WalletSidebar extends StatelessWidget {
           Expanded(
             child: ReorderableListView.builder(
               buildDefaultDragHandles: false,
-              onReorder: (oldIndex, newIndex) async {
+              onReorderItem: (oldIndex, newIndex) async {
                 final saved = await c.reorderWallets(oldIndex, newIndex);
                 if (!saved && context.mounted) {
                   ShadSonner.of(context).show(

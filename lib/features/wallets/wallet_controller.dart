@@ -249,10 +249,9 @@ class WalletController extends ChangeNotifier {
     if (oldIndex < 0 ||
         oldIndex >= slots.length ||
         newIndex < 0 ||
-        newIndex > slots.length) {
+        newIndex >= slots.length) {
       return false;
     }
-    if (newIndex > oldIndex) newIndex--;
     if (oldIndex == newIndex) return true;
     final before = accounts;
     final visible = slots.map((i) => before[i]).toList();

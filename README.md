@@ -2,7 +2,7 @@
 
 面向个人使用的 macOS 多链钱包，使用 **Flutter + shadcn_ui** 开发。支持钱包管理、资产查询、收付款、代币转账，以及 TRON 质押、资源管理和投票。
 
-当前版本：`1.0.3+4`。项目当前构建目标为 **Apple Silicon（arm64）与 macOS 12 及以上**。发布构建使用 Flutter 3.41.9（Dart 3.11.5）。
+当前版本：`1.0.3+4`。项目当前构建目标为 **Apple Silicon（arm64）与 macOS 12 及以上**。当前开发环境为 Flutter 3.50.1（Dart 3.14.0）。
 
 > 项目仍处于开发阶段，尚未完成真实资金转账的完整端到端验证或独立安全审计。创建钱包后请保存加密备份，首次使用先进行小额验证。
 
@@ -76,9 +76,9 @@ Token-2022 扩展代币目前支持已添加 Mint 的余额查询，暂不支持
 ## 开发环境
 
 - Apple Silicon Mac，macOS 12 或更新版本。
-- Flutter SDK，其内置 Dart SDK 需满足 `pubspec.yaml` 中的 `^3.11.5` 约束。
+- Flutter SDK，其内置 Dart SDK 需满足 `pubspec.yaml` 中的 `^3.14.0` 约束。
 - Xcode 及命令行工具。
-- CocoaPods，用于 macOS 插件依赖安装。
+- macOS 插件依赖由 Xcode 自带的 Swift Package Manager 管理。
 
 在项目根目录检查环境：
 

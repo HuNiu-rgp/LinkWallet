@@ -4,7 +4,7 @@ import 'package:chainvault/features/dashboard/dashboard_page.dart';
 import 'package:chainvault/features/governance/tron_governance_page.dart';
 import 'package:chainvault/features/wallets/wallet_actions.dart';
 import 'package:chainvault/features/wallets/wallet_controller.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'governance_flow_test.dart' show FixtureService, owner, sr;

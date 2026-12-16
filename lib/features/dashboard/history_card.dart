@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import '../../core/amount.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import '../../shared/theme_context.dart';
 import '../../shared/widgets/wallet_card.dart';
@@ -192,7 +193,7 @@ class HistoryCard extends StatelessWidget {
                   children: [
                     Text(
                       hasAmount
-                          ? '${t['pending'] == true ? '待确认 · ' : ''}${incoming ? '+' : '-'}${_amount(t['amount'] as String)} ${t['symbol']}'
+                          ? '${t['pending'] == true ? '待确认 · ' : ''}${incoming ? '+' : '-'}${groupAmount(t['amount'] as String)} ${t['symbol']}'
                           : '${t['detail']}',
                       style: const TextStyle(
                         fontSize: 13,
@@ -242,15 +243,6 @@ String _address(String value) => value.length <= 12
 String _time(String value) {
   final date = DateTime.tryParse(value)?.toLocal();
   return date == null ? value : date.toString().split('.').first;
-}
-
-String _amount(String value) {
-  final parts = value.split('.');
-  final whole = parts.first.replaceAllMapped(
-    RegExp(r'(\d)(?=(\d{3})+$)'),
-    (match) => '${match[1]},',
-  );
-  return '$whole${parts.length > 1 ? '.${parts[1]}' : ''}';
 }
 
 String _compactTime(String value) {
