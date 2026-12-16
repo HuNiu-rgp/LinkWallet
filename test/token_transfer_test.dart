@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'package:chainvault/core/address_codec.dart';
 import 'package:chainvault/core/amount.dart';
 import 'package:chainvault/core/chain_service.dart';
@@ -145,6 +146,8 @@ void main() {
   test(
     'TRC20 constructs local zero-TRX smart-contract payload and preserves it through signing',
     () async {
+      final simulated = Completer<void>();
+      final resourcesQueried = Completer<void>();
       final token = presetTokens(tron).single;
       final from = addressForKey(key(1), Family.tron),
           to = addressForKey(key(2), Family.tron);
@@ -171,6 +174,7 @@ void main() {
             case 'triggerconstantcontract':
               if (j['function_selector'] == 'transfer(address,uint256)') {
                 expect(j['parameter'], data.substring(8));
+                await simulated.future;
               }
               result = {
                 'result': {'result': true},
@@ -196,6 +200,7 @@ void main() {
             case 'getnowblock':
               result = block.toJson();
             case 'getaccountresource':
+              if (!resourcesQueried.isCompleted) resourcesQueried.complete();
               result = <String, dynamic>{};
             case 'getaccount':
               result = {'balance': 100000000};
@@ -219,7 +224,13 @@ void main() {
         }),
       );
       final transfers = TokenTransferService(service);
-      final q = await transfers.quote(token, from, to, units);
+      final quoting = transfers.quote(token, from, to, units);
+      await resourcesQueried.future.timeout(const Duration(seconds: 5));
+      expect(simulated.isCompleted, false);
+      simulated.complete();
+      final q = await quoting;
+      expect(q.estimatedEnergy, BigInt.from(10000));
+      expect(q.estimatedBandwidth, isNotNull);
       final raw = q.payload as oc.TronTransactionraw;
       expect(raw.feeLimit, BigInt.from(1300000));
       expect(q.fee > raw.feeLimit!, true);

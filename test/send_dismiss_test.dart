@@ -7,6 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
+class DialogService extends ChainService {
+  DialogService(super.chain);
+  @override
+  Future<BigInt> balance(String address) async => BigInt.zero;
+}
+
 void main() {
   testWidgets('Transfer dialog closes on backdrop click and Escape', (
     tester,
@@ -15,7 +21,10 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final controller = WalletController(WalletStore());
+    final controller = WalletController(
+      WalletStore(),
+      serviceFactory: DialogService.new,
+    );
     addTearDown(controller.dispose);
     controller.selected = const Account('钱包', 'address', true, Family.tron);
     await tester.pumpWidget(

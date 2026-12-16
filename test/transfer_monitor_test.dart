@@ -116,6 +116,64 @@ void main() {
     },
   );
   test(
+    'Small transfers are silent on repeated polls; exact one-unit boundary still notifies',
+    () async {
+      final c = controller();
+      final p = Probe()..rows = [tx('old')];
+      final n = Notifications();
+      final m = monitor(c, p, n);
+      addTearDown(() {
+        m.dispose();
+        c.dispose();
+      });
+      await m.poll();
+      p.rows = [
+        {...tx('dust'), 'amount': '0.000001'},
+        {...tx('fraction', incoming: false), 'amount': '0.999999999999999999'},
+        {...tx('one'), 'amount': '1'},
+        {...tx('one-out', incoming: false), 'amount': '1.000000'},
+        {
+          ...tx(
+            'usdt-dust',
+            token: presetTokens(Chain.all.first).single.address,
+          ),
+          'amount': '0.1',
+        },
+        tx('old'),
+      ];
+      await m.poll();
+      await m.poll();
+      expect(n.events.length, 2);
+      expect(n.events.any((e) => e['body']!.startsWith('+1 TRX')), true);
+      expect(n.events.any((e) => e['body']!.startsWith('-1.000000 TRX')), true);
+    },
+  );
+  test(
+    'Small balance deltas update the baseline instead of accumulating into a notification',
+    () async {
+      final c = controller()
+        ..accounts = [
+          const Account('POL', 'address', false, Family.evm, chainId: 137),
+        ];
+      final p = Probe();
+      final n = Notifications();
+      final m = monitor(c, p, n);
+      addTearDown(() {
+        m.dispose();
+        c.dispose();
+      });
+      await m.poll();
+      p.balance += BigInt.from(10).pow(17) * BigInt.from(9);
+      await m.poll();
+      p.balance += BigInt.from(10).pow(17) * BigInt.from(9);
+      await m.poll();
+      expect(n.events, isEmpty);
+      p.balance += BigInt.from(10).pow(18);
+      await m.poll();
+      expect(n.events.length, 1);
+    },
+  );
+  test(
     'Baseline is silent; only new portfolio transfers notify once in both directions',
     () async {
       final c = controller()..balance = BigInt.from(99);
@@ -214,11 +272,11 @@ void main() {
         c.dispose();
       });
       await m.poll();
-      p.balance = BigInt.from(2000000);
+      p.balance += BigInt.from(10).pow(18);
       await m.poll();
       expect(n.events.single['title'], contains('余额变动'));
       m.enabled = false;
-      p.balance = BigInt.from(3000000);
+      p.balance += BigInt.from(10).pow(18);
       await m.poll();
       expect(n.events.length, 1);
     },

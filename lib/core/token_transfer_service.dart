@@ -130,15 +130,28 @@ class TokenTransferService {
       return SolanaTokenTransfer(service).quote(token, from, recipient, amount);
     }
     final tokens = TokenService(service);
-    if (await tokens.decimals(token, from) != token.decimals) {
-      throw const FormatException('链上精度已变化，请移除后重新添加代币');
+    Future<void> validateToken() async {
+      await Future.wait([
+        tokens.decimals(token, from).then((value) {
+          if (value != token.decimals) {
+            throw const FormatException('链上精度已变化，请移除后重新添加代币');
+          }
+        }),
+        tokens.balance(token, from).then((value) {
+          if (amount > value) throw const FormatException('代币余额不足');
+        }),
+      ]);
     }
-    if (amount > await tokens.balance(token, from)) {
-      throw const FormatException('代币余额不足');
-    }
+
     if (chain.family == Family.tron) {
-      return _tronQuote(token, from, recipient, amount);
+      final validation = validateToken();
+      final results = await Future.wait<Object?>([
+        validation,
+        _tronQuote(token, from, recipient, amount, validation: validation),
+      ]);
+      return results[1] as TokenTransferQuote;
     }
+    await validateToken();
     if (await service.client.getChainId() != BigInt.from(chain.id)) {
       throw const FormatException('RPC 网络不匹配');
     }
@@ -219,16 +232,26 @@ class TokenTransferService {
     TokenDefinition token,
     String from,
     String recipient,
-    BigInt amount,
-  ) async {
+    BigInt amount, {
+    required Future<void> validation,
+  }) async {
     final data = transferData(TokenService.tronWord(recipient), amount);
-    final simulation = await service.tron('triggerconstantcontract', {
-      'owner_address': from,
-      'contract_address': token.address,
-      'function_selector': 'transfer(address,uint256)',
-      'parameter': data.substring(8),
-      'visible': true,
-    });
+    final reads = await Future.wait<Object>([
+      service.tron('triggerconstantcontract', {
+        'owner_address': from,
+        'contract_address': token.address,
+        'function_selector': 'transfer(address,uint256)',
+        'parameter': data.substring(8),
+        'visible': true,
+      }),
+      service.tron('getchainparameters', {}),
+      service.tron('getnowblock', {}),
+      service.tron('getaccountresource', {'address': from, 'visible': true}),
+      service.balance(from),
+    ]);
+    final simulation = reads[0] as Map<String, dynamic>;
+    final resources = reads[3] as Map<String, dynamic>;
+    final nativeBalance = reads[4] as BigInt;
     try {
       validateTronSimulation(simulation, contractAddress: token.address);
     } on FormatException catch (e) {
@@ -240,9 +263,7 @@ class TokenTransferService {
       (simulation['energy_used'] ?? 0).toString(),
     );
     if (energyUsed <= BigInt.zero) throw const FormatException('无法估算合约能量费用');
-    final parameters =
-        (await service.tron('getchainparameters', {}))['chainParameter']
-            as List;
+    final parameters = (reads[1] as Map)['chainParameter'] as List;
     BigInt parameter(String key) => BigInt.parse(
       parameters.firstWhere((e) => e['key'] == key)['value'].toString(),
     );
@@ -257,7 +278,9 @@ class TokenTransferService {
     if (feeLimit > parameter('getMaxFeeLimit')) {
       throw const FormatException('合约能量预算超过链上上限');
     }
-    final block = oc.TronBlock.fromJson(await service.tron('getnowblock', {}));
+    // Start the preview validity window after all token checks have completed.
+    await validation;
+    final block = oc.TronBlock.fromJson(reads[2] as Map<String, dynamic>);
     final raw = oc.TronTransactionraw(
       refBlockBytes: block.refBlockBytes,
       refBlockHash: block.refBlockHash,
@@ -279,10 +302,6 @@ class TokenTransferService {
     );
     // Signed transaction envelope + conservative bandwidth buffer.
     final bandwidthBytes = BigInt.from(raw.toBuffer().length + 256);
-    final resources = await service.tron('getaccountresource', {
-      'address': from,
-      'visible': true,
-    });
     final fee = estimateTronBurn(
       energyBudget: energyBudget,
       bandwidthBytes: bandwidthBytes,
@@ -290,7 +309,6 @@ class TokenTransferService {
       bandwidthPrice: bandwidthPrice,
       resources: resources,
     );
-    final nativeBalance = await service.balance(from);
     if (nativeBalance < fee) {
       throw FormatException(
         'TRX 余额不足，抵扣当前能量和带宽后仍需预留 ${formatEther(fee, 6)} TRX',
@@ -305,6 +323,10 @@ class TokenTransferService {
       price: fee,
       balance: nativeBalance,
       transaction: raw,
+      estimatedEnergy: energyUsed,
+      estimatedBandwidth: bandwidthBytes,
+      availableEnergy: TronResources.fromJson(resources).energy,
+      availableBandwidth: TronResources.fromJson(resources).bandwidth,
       feeNote:
           '模拟能量 $energyUsed，含 30% 余量的能量预算 $energyBudget；带宽预算 $bandwidthBytes。已抵扣当前能量及可覆盖整笔交易的带宽，预计 TRX 消耗上限 ${formatEther(fee, 6)}。链上 fee_limit 为 ${formatEther(feeLimit, 6)} TRX（能量预算，并非必扣金额）。资源会随其他交易变化，实际费用以链上结果为准。',
     );

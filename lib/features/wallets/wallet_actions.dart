@@ -695,6 +695,7 @@ class WalletActions {
     final a = c.selected;
     if (a == null || !a.signing) return;
     final network = c.chain;
+    final transferService = c.serviceFactory(network);
     final hash = await showShadDialog<String>(
       context: context,
       barrierDismissible: true,
@@ -702,6 +703,7 @@ class WalletActions {
         account: a,
         chain: network,
         store: store,
+        service: transferService,
         onBroadcast: (transaction) =>
             c.recordBroadcast(network, a, transaction),
         token: token,

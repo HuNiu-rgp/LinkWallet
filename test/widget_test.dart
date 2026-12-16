@@ -2,6 +2,7 @@ import 'package:chainvault/app/link_wallet_app.dart';
 import 'package:chainvault/core/wallet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 class EmptyStore extends WalletStore {
@@ -10,6 +11,7 @@ class EmptyStore extends WalletStore {
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets('Empty desktop shows five networks and wallet onboarding', (
     tester,
   ) async {

@@ -6,6 +6,10 @@ class TokenTransferQuote extends TransferQuote {
   final TokenDefinition token;
   final String from, recipient, feeNote;
   final BigInt amount;
+  final BigInt? estimatedEnergy,
+      estimatedBandwidth,
+      availableEnergy,
+      availableBandwidth;
   TokenTransferQuote({
     required this.token,
     required this.from,
@@ -16,5 +20,9 @@ class TokenTransferQuote extends TransferQuote {
     required BigInt balance,
     required Object transaction,
     this.feeNote = '',
+    this.estimatedEnergy,
+    this.estimatedBandwidth,
+    this.availableEnergy,
+    this.availableBandwidth,
   }) : super(gas, price, balance, transaction);
 }

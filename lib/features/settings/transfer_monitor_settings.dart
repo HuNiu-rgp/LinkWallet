@@ -30,7 +30,7 @@ class TransferMonitorSettings extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            '每 60 秒检查所有已添加钱包及“我的资产”中的币种。TRON 通知已确认的收款和转账，其他网络通知余额增减。首次查询只建立基准，不发送旧记录通知。',
+            '每 60 秒检查所有已添加钱包及“我的资产”中的币种。TRON 通知已确认的收款和转账，其他网络通知余额增减。首次查询只建立基准，不发送旧记录通知。小于 1 个对应币种的转账或余额变动不通知。',
             style: TextStyle(
               color: context.palette.mutedForeground,
               height: 1.6,

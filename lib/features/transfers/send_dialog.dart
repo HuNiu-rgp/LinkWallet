@@ -11,12 +11,14 @@ import '../../core/token_transfer_quote.dart';
 import '../../shared/theme_context.dart';
 import '../../shared/widgets/logos.dart';
 import '../../shared/widgets/token_logo.dart';
+import 'transfer_review.dart';
 
 class SendDialog extends StatefulWidget {
   final ValueChanged<Map<String, dynamic>>? onBroadcast;
   final Account account;
   final Chain chain;
   final WalletStore store;
+  final ChainService? service;
   final TokenDefinition? token;
   final List<TokenDefinition> tokens;
   const SendDialog({
@@ -24,6 +26,7 @@ class SendDialog extends StatefulWidget {
     required this.account,
     required this.chain,
     required this.store,
+    this.service,
     this.onBroadcast,
     this.token,
     this.tokens = const [],
@@ -34,7 +37,7 @@ class SendDialog extends StatefulWidget {
 
 class _SendDialogState extends State<SendDialog> {
   final to = TextEditingController(), amount = TextEditingController();
-  late final service = ChainService(widget.chain);
+  late final service = widget.service ?? ChainService(widget.chain);
   late TokenDefinition? token = widget.token;
   late final Map<String, TokenDefinition> availableTokens = {
     for (final t in [...widget.tokens, if (widget.token != null) widget.token!])
@@ -43,7 +46,11 @@ class _SendDialogState extends State<SendDialog> {
   TransferQuote? quote;
   BigInt? units;
   String? destination, error;
-  bool busy = false, uncertain = false;
+  bool busy = false,
+      uncertain = false,
+      confirming = false,
+      broadcasting = false;
+  int _previewGeneration = 0;
   String get symbol => token?.symbol ?? widget.chain.symbol;
   int get decimals => token?.decimals ?? widget.chain.decimals;
   late Future<BigInt> balanceRequest = loadBalance();
@@ -256,36 +263,54 @@ class _SendDialogState extends State<SendDialog> {
   }
 
   Future<void> preview() async {
-    setState(() {
-      busy = true;
-      error = null;
-    });
+    final generation = ++_previewGeneration;
     try {
       final target = validateAddress(to.text, widget.chain.family);
       final value = parseEther(amount.text, decimals);
+      if (value <= BigInt.zero) throw const FormatException('金额必须大于 0');
+      setState(() {
+        busy = true;
+        confirming = true;
+        quote = null;
+        units = value;
+        destination = target;
+        error = null;
+      });
       final q =
           await (token == null
                   ? service.quote(widget.account.address, target, value)
                   : TokenTransferService(
                       service,
                     ).quote(token!, widget.account.address, target, value))
-              .timeout(const Duration(seconds: 90));
-      if (mounted) {
+              .timeout(const Duration(seconds: 45));
+      if (mounted && generation == _previewGeneration) {
         setState(() {
           quote = q;
-          units = value;
-          destination = target;
           busy = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && generation == _previewGeneration) {
         setState(() {
           busy = false;
-          error = e is FormatException ? e.message : '无法预览：请检查收款地址、金额、余额及网络连接。';
+          error = e is FormatException
+              ? e.message
+              : e is StateError
+              ? e.message.toString()
+              : '费用估算未完成，请检查网络后重试。';
         });
       }
     }
+  }
+
+  void editTransfer() {
+    _previewGeneration++;
+    setState(() {
+      confirming = false;
+      busy = false;
+      quote = null;
+      error = null;
+    });
   }
 
   Future<void> broadcast() async {
@@ -299,6 +324,7 @@ class _SendDialogState extends State<SendDialog> {
     }
     setState(() {
       busy = true;
+      broadcasting = true;
       error = null;
     });
     var attempted = false;
@@ -330,6 +356,7 @@ class _SendDialogState extends State<SendDialog> {
       if (mounted) {
         setState(() {
           busy = false;
+          broadcasting = false;
           uncertain = attempted;
           error = attempted
               ? '未获得广播结果。请先在区块浏览器核对交易，避免重复发送。'
@@ -352,237 +379,230 @@ class _SendDialogState extends State<SendDialog> {
   );
 
   @override
-  Widget build(BuildContext context) => ShadDialog(
-    radius: BorderRadius.circular(10),
-    gap: 24,
-    closeIcon: SizedBox.shrink(),
-    constraints: BoxConstraints(maxWidth: 520),
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    title: Text('转账 · $symbol'),
-    actions: [
-      ShadButton.ghost(
-        onPressed: busy ? null : () => Navigator.pop(context),
-        child: Text(uncertain ? '关闭并核对记录' : '取消'),
-      ),
-      if (quote != null && !uncertain)
+  Widget build(BuildContext context) => PopScope(
+    canPop: !broadcasting,
+    child: ShadDialog(
+      radius: BorderRadius.circular(10),
+      gap: 24,
+      closeIcon: SizedBox.shrink(),
+      constraints: BoxConstraints(maxWidth: 520),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      title: Text(confirming ? '确认转账' : '转账 · $symbol'),
+      actions: [
         ShadButton.ghost(
-          onPressed: busy
+          onPressed: broadcasting ? null : () => Navigator.pop(context),
+          child: Text(uncertain ? '关闭并核对记录' : '取消'),
+        ),
+        if (confirming && !uncertain)
+          ShadButton.ghost(
+            onPressed: broadcasting ? null : editTransfer,
+            child: const Text('修改'),
+          ),
+        ShadButton(
+          onPressed: busy || uncertain
               ? null
-              : () => setState(() {
-                  quote = null;
-                  error = null;
-                }),
-          child: Text('修改'),
-        ),
-      ShadButton(
-        onPressed: busy || uncertain
-            ? null
-            : quote == null
-            ? preview
-            : broadcast,
-        child: Text(
-          busy
-              ? '处理中…'
               : quote == null
-              ? '预览交易'
-              : '确认并发送',
+              ? preview
+              : broadcast,
+          child: Text(
+            busy
+                ? (broadcasting ? '正在发送…' : '估算中…')
+                : quote == null
+                ? (confirming ? '重试费用估算' : '预览交易')
+                : '确认并发送',
+          ),
         ),
-      ),
-    ],
-    child: SizedBox(
-      width: 470,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '从 ${widget.account.name} 发送 $symbol · ${widget.chain.name} 主网',
-              style: TextStyle(color: context.palette.mutedForeground),
-            ),
-            SizedBox(height: 20),
-            if (quote == null) ...[
-              Text('币种', style: ShadTheme.of(context).textTheme.small),
-              const SizedBox(height: 8),
-              LayoutBuilder(
-                builder: (context, constraints) => ShadSelect<String>(
-                  key: ValueKey(token?.id ?? 'native'),
-                  initialValue: token?.id ?? 'native',
-                  enabled: !busy && !uncertain,
-                  minWidth: constraints.maxWidth,
-                  maxWidth: constraints.maxWidth,
-                  options: [
-                    ShadOption(value: 'native', child: currencyOption(null)),
-                    for (final entry in availableTokens.entries)
-                      ShadOption(
-                        value: entry.key,
-                        child: currencyOption(entry.value),
-                      ),
-                  ],
-                  selectedOptionBuilder: (context, value) =>
-                      currencyOption(availableTokens[value]),
-                  onChanged: (value) {
-                    if (value == null) return;
-                    setState(() {
-                      token = availableTokens[value];
-                      amount.clear();
-                      quote = null;
-                      units = null;
-                      error = null;
-                      balanceVersion++;
-                      balanceRequest = loadBalance();
-                    });
-                  },
+      ],
+      child: SizedBox(
+        width: 470,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!confirming) ...[
+                Text(
+                  '从 ${widget.account.name} 发送 $symbol · ${widget.chain.name} 主网',
+                  style: TextStyle(color: context.palette.mutedForeground),
                 ),
-              ),
-              const SizedBox(height: 8),
-              FutureBuilder<BigInt>(
-                key: ValueKey(balanceVersion),
-                future: balanceRequest,
-                builder: (context, snapshot) => Row(
+                const SizedBox(height: 20),
+                Text('币种', style: ShadTheme.of(context).textTheme.small),
+                const SizedBox(height: 8),
+                LayoutBuilder(
+                  builder: (context, constraints) => ShadSelect<String>(
+                    key: ValueKey(token?.id ?? 'native'),
+                    initialValue: token?.id ?? 'native',
+                    enabled: !busy && !uncertain,
+                    minWidth: constraints.maxWidth,
+                    maxWidth: constraints.maxWidth,
+                    options: [
+                      ShadOption(value: 'native', child: currencyOption(null)),
+                      for (final entry in availableTokens.entries)
+                        ShadOption(
+                          value: entry.key,
+                          child: currencyOption(entry.value),
+                        ),
+                    ],
+                    selectedOptionBuilder: (context, value) =>
+                        currencyOption(availableTokens[value]),
+                    onChanged: (value) {
+                      if (value == null) return;
+                      setState(() {
+                        token = availableTokens[value];
+                        amount.clear();
+                        quote = null;
+                        units = null;
+                        error = null;
+                        balanceVersion++;
+                        balanceRequest = loadBalance();
+                      });
+                    },
+                  ),
+                ),
+                const SizedBox(height: 8),
+                FutureBuilder<BigInt>(
+                  key: ValueKey(balanceVersion),
+                  future: balanceRequest,
+                  builder: (context, snapshot) => Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          snapshot.connectionState != ConnectionState.done
+                              ? '当前余额：查询中…'
+                              : snapshot.hasError
+                              ? '当前余额：查询失败，请重试'
+                              : '当前余额：${formatBalance(snapshot.data!, decimals)} $symbol',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: context.palette.mutedForeground,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '刷新当前币种余额',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.refresh, size: 16),
+                        onPressed:
+                            snapshot.connectionState != ConnectionState.done
+                            ? null
+                            : () => setState(() {
+                                balanceVersion++;
+                                balanceRequest = loadBalance();
+                              }),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text('收款地址', style: ShadTheme.of(context).textTheme.small),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ShadInput(
+                        controller: to,
+                        enabled: !busy,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Tooltip(
+                      message: '从地址本选择',
+                      child: ShadButton.outline(
+                        key: const ValueKey('select-recipient'),
+                        onPressed: busy ? null : selectRecipient,
+                        child: const Icon(Icons.contacts_outlined, size: 18),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 16),
+                Row(
                   children: [
                     Expanded(
                       child: Text(
-                        snapshot.connectionState != ConnectionState.done
-                            ? '当前余额：查询中…'
-                            : snapshot.hasError
-                            ? '当前余额：查询失败，请重试'
-                            : '当前余额：${formatBalance(snapshot.data!, decimals)} $symbol',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: context.palette.mutedForeground,
-                        ),
+                        '金额 ($symbol)',
+                        style: ShadTheme.of(context).textTheme.small,
                       ),
                     ),
-                    IconButton(
-                      tooltip: '刷新当前币种余额',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.refresh, size: 16),
-                      onPressed:
-                          snapshot.connectionState != ConnectionState.done
-                          ? null
-                          : () => setState(() {
-                              balanceVersion++;
-                              balanceRequest = loadBalance();
-                            }),
+                    FutureBuilder<BigInt>(
+                      key: ValueKey('all-$balanceVersion'),
+                      future: balanceRequest,
+                      builder: (context, snapshot) => ShadButton.ghost(
+                        height: 28,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        onPressed:
+                            busy ||
+                                uncertain ||
+                                snapshot.connectionState !=
+                                    ConnectionState.done ||
+                                !snapshot.hasData
+                            ? null
+                            : () {
+                                amount.text = formatEther(
+                                  snapshot.data!,
+                                  decimals,
+                                );
+                                amount.selection = TextSelection.collapsed(
+                                  offset: amount.text.length,
+                                );
+                              },
+                        child: const Text('ALL'),
+                      ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 16),
-              Text('收款地址', style: ShadTheme.of(context).textTheme.small),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: ShadInput(
-                      controller: to,
-                      enabled: !busy,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                    ),
+                const SizedBox(height: 8),
+                ShadInput(
+                  controller: amount,
+                  enabled: !busy && !uncertain,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
                   ),
-                  const SizedBox(width: 8),
-                  Tooltip(
-                    message: '从地址本选择',
-                    child: ShadButton.outline(
-                      key: const ValueKey('select-recipient'),
-                      onPressed: busy ? null : selectRecipient,
-                      child: const Icon(Icons.contacts_outlined, size: 18),
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '金额 ($symbol)',
-                      style: ShadTheme.of(context).textTheme.small,
-                    ),
-                  ),
-                  FutureBuilder<BigInt>(
-                    key: ValueKey('all-$balanceVersion'),
-                    future: balanceRequest,
-                    builder: (context, snapshot) => ShadButton.ghost(
-                      height: 28,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      onPressed:
-                          busy ||
-                              uncertain ||
-                              snapshot.connectionState !=
-                                  ConnectionState.done ||
-                              !snapshot.hasData
-                          ? null
-                          : () {
-                              amount.text = formatEther(
-                                snapshot.data!,
-                                decimals,
-                              );
-                              amount.selection = TextSelection.collapsed(
-                                offset: amount.text.length,
-                              );
-                            },
-                      child: const Text('ALL'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              ShadInput(
-                controller: amount,
-                enabled: !busy && !uncertain,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+                  inputFormatters: [
+                    TextInputFormatter.withFunction((oldValue, newValue) {
+                      final pattern = decimals == 0
+                          ? RegExp(r'^\d*$')
+                          : RegExp('^\\d*(\\.\\d{0,$decimals})?\$');
+                      return pattern.hasMatch(newValue.text)
+                          ? newValue
+                          : oldValue;
+                    }),
+                  ],
                 ),
-                inputFormatters: [
-                  TextInputFormatter.withFunction((oldValue, newValue) {
-                    final pattern = decimals == 0
-                        ? RegExp(r'^\d*$')
-                        : RegExp('^\\d*(\\.\\d{0,$decimals})?\$');
-                    return pattern.hasMatch(newValue.text)
-                        ? newValue
-                        : oldValue;
-                  }),
-                ],
-              ),
-              SizedBox(height: 16),
-              Text(
-                '下一步将查询手续费并展示最终确认信息。',
-                style: TextStyle(
-                  color: context.palette.mutedForeground,
-                  fontSize: 12,
-                ),
-              ),
-            ] else ...[
-              Text('确认交易', style: TextStyle(fontWeight: FontWeight.w600)),
-              SizedBox(height: 12),
-              SelectableText(
-                '网络：${widget.chain.name} 主网\n\n发送地址：${widget.account.address}\n\n收款地址：$destination\n\n转出金额：${formatEther(units!, decimals)} $symbol${token == null ? '' : '\n\n代币合约 / Mint：${token!.address}'}\n\n${widget.chain.family == Family.tron && token == null ? '资源费用预留' : '预计费用上限'}：${formatEther(quote!.fee, widget.chain.decimals)} ${widget.chain.symbol}${quote is TokenTransferQuote && (quote! as TokenTransferQuote).feeNote.isNotEmpty ? '\n\n${(quote! as TokenTransferQuote).feeNote}' : ''}',
-                style: TextStyle(height: 1.6, fontSize: 12),
-              ),
-              SizedBox(height: 16),
-              Text(
-                '请核对完整地址。确认后将使用本机私钥签名并广播交易，报价 45 秒内有效。',
-                style: TextStyle(
-                  color: context.palette.mutedForeground,
-                  fontSize: 12,
-                ),
-              ),
-            ],
-            if (error != null)
-              Padding(
-                padding: EdgeInsets.only(top: 16),
-                child: SelectableText(
-                  error!,
+                SizedBox(height: 16),
+                Text(
+                  '下一步将查询手续费并展示最终确认信息。',
                   style: TextStyle(
-                    color: context.palette.destructive,
+                    color: context.palette.mutedForeground,
                     fontSize: 12,
                   ),
                 ),
-              ),
-          ],
+              ] else ...[
+                TransferReview(
+                  account: widget.account,
+                  chain: widget.chain,
+                  token: token,
+                  recipient: destination!,
+                  amount: units!,
+                  quote: quote,
+                  estimating: busy && !broadcasting,
+                ),
+              ],
+              if (error != null)
+                Padding(
+                  padding: EdgeInsets.only(top: 16),
+                  child: SelectableText(
+                    error!,
+                    style: TextStyle(
+                      color: context.palette.destructive,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     ),

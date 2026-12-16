@@ -6,6 +6,7 @@ import '../../app/theme_controller.dart';
 import '../wallets/wallet_controller.dart';
 import '../wallets/wallet_actions.dart';
 import 'appearance_settings.dart';
+import 'tron_connection_settings.dart';
 import '../monitoring/wallet_transfer_monitor.dart';
 import 'transfer_monitor_settings.dart';
 
@@ -31,6 +32,8 @@ class SettingsPage extends StatelessWidget {
       ),
       SizedBox(height: 24),
       AppearanceSettings(controller: theme),
+      const SizedBox(height: 20),
+      const TronConnectionSettings(),
       if (monitor != null) ...[
         const SizedBox(height: 20),
         TransferMonitorSettings(monitor: monitor!),

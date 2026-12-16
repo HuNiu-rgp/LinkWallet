@@ -33,7 +33,8 @@ class WalletTransferMonitor extends ChangeNotifier {
     this.interval = const Duration(seconds: 60),
   }) : notifier = notifier ?? SystemTransferNotifier(),
        repository = repository ?? controller.tokens.repository,
-       serviceFactory = serviceFactory ?? ChainService.new;
+       serviceFactory =
+           serviceFactory ?? ((chain) => ChainService(chain, background: true));
 
   Future<void> start() async {
     try {
@@ -162,6 +163,13 @@ class WalletTransferMonitor extends ChangeNotifier {
                       (t['timestampMs'] as int? ?? 0) < _baselineTime[scope]!) {
                     continue;
                   }
+                  final amount = t['amount'].toString();
+                  // Compare integer units exactly; never round dust up to one.
+                  final whole = BigInt.tryParse(amount.split('.').first);
+                  if (whole == null || whole.abs() < BigInt.one) {
+                    seen.add(id);
+                    continue;
+                  }
                   await notifier.show(
                     id: '$key:$id',
                     title:
@@ -190,7 +198,8 @@ class WalletTransferMonitor extends ChangeNotifier {
                   if (!_active(generation) || !_exists(account)) return;
                   final id = '$key:$asset';
                   final before = _balances[id];
-                  if (before != null && value != before) {
+                  if (before != null &&
+                      (value - before).abs() >= BigInt.from(10).pow(decimals)) {
                     final delta = value - before;
                     await notifier.show(
                       id: '$id:${DateTime.now().microsecondsSinceEpoch}',

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/wallet.dart';
+import '../../core/tron_connection.dart';
 import '../../app/theme_controller.dart';
 import '../../app/wallet_shell.dart';
 import '../dashboard/dashboard_page.dart';
@@ -40,10 +41,15 @@ class _WalletHomeState extends State<WalletHome> {
   void initState() {
     super.initState();
     menuBar.start();
-    controller.load().then((_) {
-      if (mounted) transferMonitor.start();
-    });
+    _loadWallets();
     assetRefresh.start();
+  }
+
+  Future<void> _loadWallets() async {
+    await TronConnectionStore.instance.load();
+    if (!mounted) return;
+    await controller.load();
+    if (mounted) transferMonitor.start();
   }
 
   @override

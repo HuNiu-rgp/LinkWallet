@@ -5,6 +5,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
+class CurrencyBalanceService extends ChainService {
+  CurrencyBalanceService() : super(Chain.all.first);
+  @override
+  Future<BigInt> balance(String address) async => BigInt.from(100000000);
+  @override
+  Future<Map<String, dynamic>> tron(
+    String path,
+    Map<String, dynamic> data,
+  ) async => {
+    'result': {'result': true},
+    'constant_result': [
+      BigInt.from(5000000).toRadixString(16).padLeft(64, '0'),
+    ],
+  };
+}
+
 void main() {
   testWidgets(
     'Switching transfer currency updates units and clears the amount',
@@ -23,6 +39,7 @@ void main() {
               ),
               chain: chain,
               store: WalletStore(),
+              service: CurrencyBalanceService(),
               tokens: [token],
             ),
           ),

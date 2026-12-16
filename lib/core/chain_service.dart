@@ -6,6 +6,8 @@ import 'package:on_chain/on_chain.dart' as oc;
 import 'models.dart';
 import 'address_codec.dart';
 import 'amount.dart';
+import 'tron_connection.dart';
+import 'tron_request_coordinator.dart';
 
 class ChainService {
   final Chain chain;
@@ -16,28 +18,52 @@ class ChainService {
   Map<String, dynamic>? nextHistoryCursor;
   final http.Client httpClient;
   late final Web3Client client = Web3Client(chain.rpc, httpClient);
-  ChainService(this.chain, {http.Client? httpClient})
-    : httpClient = httpClient ?? http.Client();
-  static Future<void> _tronQueue = Future<void>.value();
-
-  Future<http.Response> _tronRequest(
-    Future<http.Response> Function() send, {
-    bool retry = true,
-  }) {
-    final request = _tronQueue.then((_) async {
-      for (var attempt = 0; ; attempt++) {
-        final response = await send().timeout(const Duration(seconds: 20));
-        if (!retry || response.statusCode != 429 || attempt >= 2) {
-          return response;
-        }
-        await Future<void>.delayed(Duration(seconds: attempt + 1));
-      }
-    });
-    _tronQueue = request
-        .then<void>((_) {}, onError: (Object error, StackTrace stack) {})
-        .then((_) => Future<void>.delayed(const Duration(milliseconds: 500)));
-    return request;
+  static final _coordinators = Expando<Map<String, TronRequestCoordinator>>();
+  final TronConnection connection;
+  final bool background;
+  final TronRequestCoordinator? requests;
+  ChainService(
+    this.chain, {
+    http.Client? httpClient,
+    TronConnection? connection,
+    TronRequestCoordinator? requestCoordinator,
+    this.background = false,
+  }) : httpClient = httpClient ?? http.Client(),
+       connection = connection ?? TronConnectionStore.instance.current,
+       requests =
+           requestCoordinator ??
+           (httpClient != null
+               ? TronRequestCoordinator(spacing: Duration.zero)
+               : null);
+  static TronRequestCoordinator _sharedRequests(
+    TronConnection config,
+    String origin,
+  ) {
+    final providers = _coordinators[config] ??= {};
+    return providers[origin] ??= TronRequestCoordinator(
+      spacing: config.apiKey.isEmpty
+          ? const Duration(seconds: 1)
+          : const Duration(milliseconds: 250),
+    );
   }
+
+  Map<String, String> get _tronHeaders => {
+    'Content-Type': 'application/json',
+    if (connection.apiKey.isNotEmpty) 'TRON-PRO-API-KEY': connection.apiKey,
+  };
+  Future<http.Response> _tronRequest(
+    Uri uri,
+    String key,
+    Future<http.Response> Function() send, {
+    bool readOnly = true,
+    Duration cacheFor = Duration.zero,
+  }) => (requests ?? _sharedRequests(connection, uri.origin)).run(
+    key: key,
+    send: send,
+    background: background,
+    readOnly: readOnly,
+    cacheFor: cacheFor,
+  );
 
   Future<dynamic> rpc(String method, List<dynamic> params) async {
     final r = await httpClient
@@ -62,13 +88,28 @@ class ChainService {
     String path,
     Map<String, dynamic> data,
   ) async {
+    final uri = Uri.parse('${connection.nodeUrl}/wallet/$path');
+    final body = jsonEncode(data);
+    final readOnly =
+        path.startsWith('get') ||
+        path.startsWith('list') ||
+        path == 'triggerconstantcontract';
+    final cacheFor = path == 'getchainparameters'
+        ? const Duration(minutes: 1)
+        : path == 'getassetissuebyid'
+        ? const Duration(hours: 1)
+        : path == 'getaccount' ||
+              path == 'getaccountresource' ||
+              (path == 'triggerconstantcontract' &&
+                  data['function_selector'] == 'balanceOf(address)')
+        ? const Duration(seconds: 2)
+        : Duration.zero;
     final r = await _tronRequest(
-      () => httpClient.post(
-        Uri.parse('${chain.rpc}/wallet/$path'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(data),
-      ),
-      retry: path != 'broadcasttransaction',
+      uri,
+      'POST $uri $body',
+      () => httpClient.post(uri, headers: _tronHeaders, body: body),
+      readOnly: readOnly,
+      cacheFor: cacheFor,
     );
     if (r.statusCode == 429) throw StateError('公共节点请求过于频繁（429），请稍后重试');
     if (r.statusCode != 200) throw StateError('TRON 服务不可用 (${r.statusCode})');
@@ -160,7 +201,7 @@ class ChainService {
         }
         final uri =
             Uri.parse(
-              '${chain.rpc}/v1/accounts/$address/transactions$suffix',
+              '${connection.historyUrl}/v1/accounts/$address/transactions$suffix',
             ).replace(
               queryParameters: {
                 'limit': '$batchSize',
@@ -171,7 +212,12 @@ class ChainService {
                   'fingerprint': cursors[key].toString(),
               },
             );
-        final r = await _tronRequest(() => httpClient.get(uri));
+        final r = await _tronRequest(
+          uri,
+          'GET $uri',
+          () => httpClient.get(uri, headers: _tronHeaders),
+          cacheFor: const Duration(seconds: 3),
+        );
         if (r.statusCode == 429) throw StateError('公共节点请求过于频繁（429），请稍后重试');
         if (r.statusCode != 200) {
           throw StateError('交易记录服务不可用 (${r.statusCode})');
